@@ -12,7 +12,7 @@
   const has = (e, k) => e.signals.find((s) => s.k === k);
   const isNew = (p, day) => !!p.registered && days(p.registered, day) <= 180;
   const rolesOf = (e) => e.roles || [e.role];
-  const close = (n) => n === null ? why(0, 'We could not place it on the map.', 'unknown') : n <= 15 ? why(10, `${n} miles from New Windsor.`) : n <= 30 ? why(8, `${n} miles from New Windsor.`) : n <= 60 ? why(5, `${n} miles from New Windsor.`) : n <= 100 ? why(2, `${n} miles from New Windsor.`) : why(0, `${n} miles from New Windsor, outside daily travel.`);
+  const close = (n) => n === null ? why(0, 'We could not place it on the map.', 'unknown') : n <= 15 ? why(10, `${n} miles from New Windsor, in a straight line.`, 'inferred') : n <= 30 ? why(8, `${n} miles from New Windsor, in a straight line.`, 'inferred') : n <= 60 ? why(5, `${n} miles from New Windsor, in a straight line.`, 'inferred') : n <= 100 ? why(2, `${n} miles from New Windsor, in a straight line.`, 'inferred') : why(0, `${n} miles from New Windsor, outside daily travel.`, 'inferred');
 
   function total(reasons, labels) {
     const factors = Object.keys(WEIGHTS).map((k) => ({ key: k, label: labels[k], max: WEIGHTS[k], reasons: reasons[k], points: Math.max(0, Math.min(WEIGHTS[k], reasons[k].reduce((n, r) => n + r.points, 0))) }));
