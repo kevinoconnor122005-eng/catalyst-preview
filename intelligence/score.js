@@ -4,13 +4,13 @@
   const WEIGHTS = { urgency: 30, fit: 25, value: 20, evidence: 15, contact: 10 };
   const LABELS = { urgency: 'Urgency', fit: 'Fit for a placement', value: 'Value to Catalyst', evidence: 'Quality of the evidence', contact: 'Can you reach them' };
   const PERSON = { urgency: 'Signs of being available', fit: 'Fit for open jobs', value: 'Choice of placements', evidence: 'Quality of the evidence', contact: 'Can you reach them' };
-  const ROLES = { PT: 'Physical therapist', PTA: 'Physical therapist assistant', OT: 'Occupational therapist', OTA: 'Occupational therapy assistant', SLP: 'Speech-language pathologist' };
-  const PLURAL = { PT: 'Physical therapists', PTA: 'Physical therapist assistants', OT: 'Occupational therapists', OTA: 'Occupational therapy assistants', SLP: 'Speech-language pathologists' };
-  const PRIORITY = { PT: 10, OT: 8, PTA: 8, OTA: 6, SLP: 5 };
+  const ROLES = {}, PLURAL = {}, PRIORITY = {}, FIELD = {}, LISTED = {};         // filled from the professions list, so a new profession needs no change here
+  const use = (list) => { for (const p of list || []) { ROLES[p.id] = p.label; PLURAL[p.id] = p.plural; PRIORITY[p.id] = p.first; FIELD[p.id] = p.field; LISTED[p.id] = p.registry; } };
   const days = (from, to) => Math.round((Date.parse(to) - Date.parse(from)) / 864e5);
   const miles = (a, b) => { if (!a || !b) return null; const r = Math.PI / 180, h = Math.sin((b[0] - a[0]) * r / 2) ** 2 + Math.cos(a[0] * r) * Math.cos(b[0] * r) * Math.sin((b[1] - a[1]) * r / 2) ** 2; return Math.round(3958.8 * 2 * Math.asin(Math.sqrt(h))); };
   const why = (points, text, basis = 'verified', url = '') => ({ points, text, basis, url });
   const has = (e, k) => e.signals.find((s) => s.k === k);
+  const isNew = (p, day) => !!p.registered && days(p.registered, day) <= 180;
   const rolesOf = (e) => e.roles || [e.role];
   const close = (n) => n === null ? why(0, 'We could not place it on the map.', 'unknown') : n <= 15 ? why(10, `${n} miles from New Windsor.`) : n <= 30 ? why(8, `${n} miles from New Windsor.`) : n <= 60 ? why(5, `${n} miles from New Windsor.`) : n <= 100 ? why(2, `${n} miles from New Windsor.`) : why(0, `${n} miles from New Windsor, outside daily travel.`);
 
@@ -34,7 +34,9 @@
       const lead = [...g].sort((a, b) => (a.start || '9').localeCompare(b.start || '9') || a.id.localeCompare(b.id))[0], seen = new Set(), signals = [];
       for (const s of g.flatMap((e) => e.signals)) if (!seen.has(s.k)) { seen.add(s.k); signals.push(s); }
       const late = g.flatMap((e) => e.signals.filter((s) => s.k === 'overdue')).length ? lead.signals.find((s) => s.k === 'overdue') : null;
-      return { ...lead, signals: signals.map((s) => s.k === 'overdue' && late ? late : s), pay: lead.pay || g.find((e) => e.pay)?.pay || '', postings: g };
+      const quals = []; for (const q of g.flatMap((e) => e.quals || [])) if (!quals.some((x) => x.k === q.k)) quals.push(q);
+      const told = [lead, ...g].find((e) => e.years !== null && e.years !== undefined);
+      return { ...lead, quals, years: told ? told.years : null, yearsQuote: told ? told.yearsQuote : '', specialties: [...new Set(g.flatMap((e) => e.specialties || []))], signals: signals.map((s) => s.k === 'overdue' && late ? late : s), pay: lead.pay || g.find((e) => e.pay)?.pay || '', postings: g };
     });
   }
 
@@ -56,16 +58,17 @@
 
     const roles = rolesOf(e), lead = Math.max(...roles.map((r) => PRIORITY[r]));
     f.fit.push(why(lead, `${roles.map((r) => PLURAL[r]).join(', ')}.`), close(e.miles));
-    const near = ctx.people.filter((p) => roles.includes(p.role) && (miles(p.at, e.at) ?? 999) <= 30).length;
-    f.fit.push(near >= 5 ? why(5, `${near} newly registered therapists in this role within 30 miles.`) : near ? why(3, `${near} newly registered in this role within 30 miles.`) : why(0, 'No newly registered therapist in this role within 30 miles.', 'unknown'));
+    const around = ctx.people.filter((p) => roles.includes(p.role) && (miles(p.at, e.at) ?? 999) <= 30), near = around.filter((p) => isNew(p, today)).length;
+    f.fit.push(near >= 5 ? why(5, `${near} people newly registered in this profession within 30 miles.`) : near ? why(3, `${near} newly registered in this profession within 30 miles.`) : around.length ? why(2, `${around.length} listed in this profession within 30 miles, none of them new.`) : roles.some((r) => LISTED[r]) ? why(0, 'Nobody listed in this profession within 30 miles.', 'unknown') : why(0, 'The federal registry does not list this profession. Add people you know.', 'unknown'));
     if (/resident/.test(e.caution || '')) f.fit.push(why(-8, e.caution, 'verified', e.url)); else if (/civil service/.test(e.caution || '')) f.fit.push(why(-3, e.caution, 'verified', e.url));
 
     if (e.budget) f.value.push(why(16, `$${e.budget.toLocaleString('en-US')} is set aside for agency therapists in its proposed budget.`, 'verified', e.url));
     if (e.type === 'Temporary' || e.type === 'Contract') f.value.push(why(8, 'Temporary work suits a contract placement.', 'inferred', e.url));
     if (has(e, 'multi')) f.value.push(why(5, has(e, 'multi').text, 'verified', e.url));
     const b = has(e, 'bonus'); if (b) f.value.push(why(/\$/.test(b.text) ? 5 : 3, `${b.text} It already pays extra to hire.`, 'verified', b.url));
+    if (e.type === 'Substitute list') f.value.push(why(4, 'A standing substitute list points to a steady need for cover.', 'inferred', e.url));
     const more = ctx.openings.filter((o) => o.id !== e.id && (o.group || o.employer) === (e.group || e.employer)).length;
-    if (more >= 2) f.value.push(why(more >= 5 ? 7 : 4, `One relationship: ${more} more therapy openings with ${e.group || 'the same employer'}.`, 'verified', e.url));
+    if (more >= 2) f.value.push(why(more >= 5 ? 7 : 4, `One relationship: ${more} more openings with ${e.group || 'the same employer'}.`, 'verified', e.url));
     if (!f.value.length) f.value.push(why(0, 'Nothing shows yet that it pays agencies.', 'unknown'));
 
     const own = !/news/i.test(e.source), age = days(e.checked, today);
@@ -90,54 +93,56 @@
 
   function person(p, ctx) {
     const f = { urgency: [], fit: [], value: [], evidence: [], contact: [] }, n = p.registered ? days(p.registered, ctx.day) : null;
-    if (p.availability === 'open') f.urgency.push(why(30, `Says they are open to work. Source: ${p.sourceNote || 'your note'}.`));
-    else if (p.availability === 'ending') f.urgency.push(why(24, `Contract is ending. Source: ${p.sourceNote || 'your note'}.`));
+    if (p.availability === 'open') f.urgency.push(why(30, `Says they are open to work. Source: ${p.sourceNote || 'your note'}.`, 'added'));
+    else if (p.availability === 'ending') f.urgency.push(why(24, `Contract is ending. Source: ${p.sourceNote || 'your note'}.`, 'added'));
     else {
-      if (n !== null) f.urgency.push(why(n <= 30 ? 11 : n <= 90 ? 8 : 5, `Joined the national registry ${n} days ago. Often a new graduate.`, 'inferred', p.url));
+      if (n > 180) f.urgency.push(why(0, `On the national registry since ${p.registered.slice(0, 4)}. Probably working already.`, 'inferred', p.url));
+      else if (n !== null) f.urgency.push(why(n <= 30 ? 11 : n <= 90 ? 8 : 5, `Joined the national registry ${n} days ago. Often a new graduate.`, 'inferred', p.url));
       if (p.workplace === 'none') f.urgency.push(why(4, 'No workplace on the registry record yet.', 'inferred', p.url));
       if (p.worksAt) f.urgency.push(why(-8, `The record lists an address of ${p.worksAt}. Probably has a job there.`, 'inferred', p.url));
-      else if (p.workplace === 'shared') f.urgency.push(why(-3, 'The record lists an address that other therapists share. May already have a job.', 'inferred', p.url));
+      else if (p.workplace === 'shared') f.urgency.push(why(-3, 'The record lists an address that other professionals share. May already have a job.', 'inferred', p.url));
       f.urgency.push(why(0, 'They have not said they want a new job. Ask first.', 'unknown'));
     }
     const jobs = ctx.openings.filter((e) => rolesOf(e).includes(p.role)), near = (d) => jobs.filter((e) => (miles(p.at, e.at) ?? 999) <= d).length, a = near(30), b = near(60);
-    f.fit.push(why(PRIORITY[p.role], `${ROLES[p.role]}.`), a >= 5 ? why(10, `${a} openings in this role within 30 miles.`) : a ? why(6, `${a} opening${a > 1 ? 's' : ''} in this role within 30 miles.`) : why(0, 'No opening in this role within 30 miles today.', 'unknown'));
+    f.fit.push(why(PRIORITY[p.role], `${ROLES[p.role]}.`), a >= 5 ? why(10, `${a} openings in this profession within 30 miles.`) : a ? why(6, `${a} opening${a > 1 ? 's' : ''} in this profession within 30 miles.`) : why(0, 'No opening in this profession within 30 miles today.', 'unknown'));
     if (p.specialty) f.fit.push(why(5, `Lists a specialty: ${p.specialty.toLowerCase()}.`, 'verified', p.url));
     f.value.push(why(Math.min(14, b * 2), `${b} opening${b === 1 ? '' : 's'} within 60 miles.`));
-    if (jobs.some((e) => has(e, 'newgrad') && (miles(p.at, e.at) ?? 999) <= 30) && p.registered) f.value.push(why(6, 'A nearby employer says new graduates are welcome.'));
-    f.evidence.push(p.manual ? why(p.sourceNote ? 9 : 4, p.sourceNote ? 'Seen by you, with a note of where.' : 'Added by you.') : why(7, 'From the federal provider registry, read today.', 'verified', p.url), p.license ? why(8, 'A New York license number is on the record. Confirm it with the state.', 'verified', p.url) : why(0, 'No New York license number on the record yet.', 'unknown'));
-    f.contact.push(p.phone ? why(7, p.manual ? `Phone: ${p.phone}.` : `Workplace phone on the public record: ${p.phone}.`, 'verified', p.url) : p.link ? why(6, 'You have a link to their page.') : why(3, 'No workplace phone. Look them up by name and town.', 'inferred'));
+    if (jobs.some((e) => has(e, 'newgrad') && (miles(p.at, e.at) ?? 999) <= 30) && isNew(p, ctx.day)) f.value.push(why(6, 'A nearby employer says new graduates are welcome.'));
+    f.evidence.push(p.manual ? why(p.sourceNote ? 9 : 4, p.sourceNote ? 'Seen by you, with a note of where.' : 'Added by you.', 'added') : why(7, 'From the federal provider registry, read today.', 'verified', p.url), p.license ? why(8, 'A New York license number is on the record. Confirm it with the state.', 'verified', p.url) : why(0, 'No New York license number on the record yet.', 'unknown'));
+    f.contact.push(p.phone ? why(7, p.manual ? `Phone: ${p.phone}.` : `Workplace phone on the public record: ${p.phone}.`, p.manual ? 'added' : 'verified', p.url) : p.link ? why(6, 'You have a link to their page.', 'added') : why(3, 'No workplace phone. Look them up by name and town.', 'inferred'));
     return total(f, PERSON);
   }
 
   function match(e, p) {
     const d = miles(e.at, p.at);
     if (!rolesOf(e).includes(p.role) || d === null || d > 45 || e.kind === 'New clinic') return null;
-    if (/director/i.test(e.title) && p.registered) return null;               // a leadership job is not for someone who just registered
+    if (/director/i.test(e.title) && isNew(p, p.checked)) return null;               // a leadership job is not for someone who just registered
     if (p.worksAt && p.worksAt === e.employer) return null;                   // probably works there already
     const share = (r, k, max) => { const x = r.factors.find((f) => f.key === k); return Math.round(x.points / x.max * max); };
     const fit = [why(d <= 10 ? 14 : d <= 20 ? 11 : d <= 30 ? 8 : 4, `${d} miles apart, in a straight line.`)];
-    if (has(e, 'newgrad') && p.registered) fit.push(why(6, 'The posting welcomes new graduates.', 'verified', e.url));
+    if (has(e, 'newgrad') && isNew(p, p.checked)) fit.push(why(6, 'The posting welcomes new graduates.', 'verified', e.url));
     if ((/pediatric/i.test(p.specialty || '') && e.setting === 'School') || (/ortho|sports|hand/i.test(p.specialty || '') && e.setting === 'Outpatient')) fit.push(why(5, `Their specialty, ${p.specialty.toLowerCase()}, suits this setting.`, 'inferred'));
     const u = Math.round(share(e.rate, 'urgency', 15) + share(p.rate, 'urgency', 15)), f = {
-      urgency: [why(share(e.rate, 'urgency', 15), 'How urgent the job looks.', 'inferred'), why(u - share(e.rate, 'urgency', 15), 'Signs that the therapist is available.', 'inferred')], fit,
+      urgency: [why(share(e.rate, 'urgency', 15), 'How urgent the job looks.', 'inferred'), why(u - share(e.rate, 'urgency', 15), 'Signs that the person is available.', 'inferred')], fit,
       value: [why(share(e.rate, 'value', 20), 'Value of this employer to Catalyst.', 'inferred')],
-      evidence: [why(Math.round((share(e.rate, 'evidence', 15) + share(p.rate, 'evidence', 15)) / 2), 'Average for the job and the therapist.')],
-      contact: [why(Math.round((share(e.rate, 'contact', 10) + share(p.rate, 'contact', 10)) / 2), 'Average for the job and the therapist.')] };
+      evidence: [why(Math.round((share(e.rate, 'evidence', 15) + share(p.rate, 'evidence', 15)) / 2), 'Average for the job and the person.')],
+      contact: [why(Math.round((share(e.rate, 'contact', 10) + share(p.rate, 'contact', 10)) / 2), 'Average for the job and the person.')] };
     return { ...total(f, LABELS), miles: d, e, p };
   }
 
   function next(e) {
     if (e.next) return e.next;
     const who = e.contact?.phone ? `Call ${e.contact.phone}` : e.contact?.email ? `Write to ${e.contact.email}` : 'Find the hiring manager';
-    if (/resident/.test(e.caution || '')) return `${who}. Ask whether an agency therapist may cover while they look for a local hire.`;
+    if (/resident/.test(e.caution || '')) return `${who}. Ask whether an agency worker may cover while they look for a local hire.`;
     if (has(e, 'overdue')) return `${who}. Ask whether the job is still open and who covers it now.`;
+    if (e.type === 'Substitute list') return `${who}. Ask whether an agency may supply cover alongside the substitute list.`;
     if (e.type === 'Temporary') return `${who}. Offer cover for the dates on the posting.`;
     if (e.group) return `Ask Example Clinic Group’s recruiters who approves agency hires for the ${e.town.split(',')[0]} clinic.`;
     return `${who}. Ask whether they work with agencies for this role.`;
   }
 
   function run(data, extra = []) {
-    const openings = merge(data.employers), people = [...extra, ...data.candidates], ctx = { day: data.day, openings, people };
+    use(data.professions); const openings = merge(data.employers), people = [...extra, ...data.candidates], ctx = { day: data.day, openings, people };
     openings.forEach((e) => { e.rate = employer(e, ctx); e.sure = confidence(e); e.next = next(e); });
     people.forEach((p) => { p.rate = person(p, ctx); });
     const by = (a, b) => b.rate.score - a.rate.score || (a.miles ?? 999) - (b.miles ?? 999) || a.id.localeCompare(b.id);
@@ -150,6 +155,6 @@
   const same = (a, b) => a.toLowerCase().replace(/[^a-z]/g, '') === b.toLowerCase().replace(/[^a-z]/g, '');
   const cell = (v) => { let s = String(v ?? ''); if (/^[=+\-@\t\r]/.test(s)) s = `'${s}`; return `"${s.replace(/"/g, '""')}"`; };
   const csv = (rows) => '\ufeff' + rows.map((r) => r.map(cell).join(',')).join('\r\n') + '\r\n';
-  const api = { WEIGHTS, LABELS, ROLES, PLURAL, days, miles, merge, run, rolesOf, same, csv, has };
+  const api = { WEIGHTS, LABELS, ROLES, PLURAL, FIELD, LISTED, isNew, days, miles, merge, run, rolesOf, same, csv, has };
   if (typeof module !== 'undefined') module.exports = api; else root.Score = api;
 })(this);

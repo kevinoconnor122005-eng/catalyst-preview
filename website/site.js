@@ -12,7 +12,7 @@
   /* The opening: a crowd of people, and the logo's lens finding one at a time. */
   const cv = $('.hero canvas');
   if (cv) {
-    const c = cv.getContext('2d'), hero = $('.hero'), ROLES = ['Physical therapist', 'Occupational therapist', 'Speech-language pathologist', 'Physical therapist assistant', 'Occupational therapy assistant'];
+    const c = cv.getContext('2d'), hero = $('.hero'), ROLES = JSON.parse(cv.dataset.jobs);
     let W, H, R, step, folk = [], at = { x: 0, y: 0 }, to = { x: 0, y: 0 }, raf = 0;
     const person = (x, y, s, fill) => { c.fillStyle = fill; c.beginPath(); c.arc(x, y - s * .62, s * .3, 0, 7); c.fill(); c.beginPath(); c.moveTo(x - s * .5, y + s * .66); c.lineTo(x - s * .5, y + s * .2); c.arc(x, y + s * .2, s * .5, Math.PI, 0); c.lineTo(x + s * .5, y + s * .66); c.closePath(); c.fill(); };
     const near = (x, y) => folk.reduce((b, p) => Math.hypot(p.x - x, p.y - y) < Math.hypot(b.x - x, b.y - y) ? p : b), rest = () => { const p = W > 720 ? near(W * .77, H * .5) : near(W * .5, H - 165); return { x: p.x, y: p.y }; };
@@ -31,7 +31,7 @@
     const size = () => {
       const r = hero.getBoundingClientRect(), q = Math.min(devicePixelRatio || 1, 2); W = r.width; H = r.height; cv.width = W * q; cv.height = H * q; c.setTransform(q, 0, 0, q, 0, 0); step = W > 720 ? 62 : 46; R = W > 720 ? Math.min(118, W * .085) : 66; folk = [];
       const text = $('.hero .wrap').getBoundingClientRect(), edge = W > 720 ? W * .53 : 0, topAt = W > 720 ? 112 : H - 300; let n = 0;
-      for (let y = topAt + step * .7; y < H + step; y += step * 1.08) for (let x = edge + ((n++ % 2) * step) / 2; x < W + step; x += step) { const fade = W > 720 ? Math.min(1, Math.max(0, (x - edge) / (W * .16))) * Math.min(1, (y - 100) / 130) : 1; folk.push({ x, y, r: Math.floor(Math.abs(Math.sin(x * 12.9 + y * 78.2) * 43758.5)) % 5, a: .5 * fade }); }
+      for (let y = topAt + step * .7; y < H + step; y += step * 1.08) for (let x = edge + ((n++ % 2) * step) / 2; x < W + step; x += step) { const fade = W > 720 ? Math.min(1, Math.max(0, (x - edge) / (W * .16))) * Math.min(1, (y - 100) / 130) : 1; folk.push({ x, y, r: Math.floor(Math.abs(Math.sin(x * 12.9 + y * 78.2) * 43758.5)) % ROLES.length, a: .5 * fade }); }
       const s = rest(); folk.find((p) => p.x === s.x && p.y === s.y).r = 0; at = { ...s }; to = { ...s }; draw();
     };
     size(); document.fonts?.ready.then(draw); let was = innerWidth; addEventListener('resize', () => { if (innerWidth !== was) { was = innerWidth; size(); } });
